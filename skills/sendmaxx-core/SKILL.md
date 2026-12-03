@@ -70,7 +70,7 @@ SendMaxx isn't just a database — it runs background jobs, enforces business ru
 
 ### Architecture in one paragraph
 
-SendMaxx is a Next.js app backed by SQLite (Turso). It owns the schema, scheduling, tracking, and compliance. Gmail and Telnyx are external services it talks to on behalf of the user. You (Claude) are *not* a service — you're a separate process that invokes the `sendmaxx` CLI and call external data APIs (Apollo, Hunter, etc.) using credentials the user provides. SendMaxx never sees those external API keys.
+SendMaxx is a Next.js app backed by SQLite (Turso). It owns the schema, scheduling, tracking, and compliance. Gmail and Telnyx are external services it talks to on behalf of the user. You (Claude) are *not* a service — you're a separate process that invokes the `sendmaxx` CLI and call external data APIs — the user's own Apollo, Hunter, etc. with credentials they provide, or treg through the plugin's connection (no keys). SendMaxx never sees those external API keys.
 
 ### What SendMaxx handles automatically (don't try to do these yourself)
 
@@ -94,7 +94,7 @@ SendMaxx is a Next.js app backed by SQLite (Turso). It owns the schema, scheduli
 
 | Concern | What you do |
 |---|---|
-| **Contact discovery** | Call Apollo/LinkedIn/Hunter, write enriched rows via `sendmaxx contacts add --file ...` |
+| **Contact discovery** | Call Apollo/LinkedIn/Hunter or treg, write enriched rows via `sendmaxx contacts import --file ...` |
 | **ICP scoring** | Read ICP, score contacts, update `confidenceScore`/`confidenceTier`/`confidenceReasoning` |
 | **Email drafting** | Write subject + markdown body, create draft campaigns via `sendmaxx campaigns create` |
 | **Reply triage** | Read replies, tag them via `sendmaxx replies tag` |
@@ -285,10 +285,23 @@ archivedAt (null = active), createdAt, updatedAt
 ```bash
 sendmaxx contacts search [--query <text>] [--stage <stage>] \
   [--state <us-state>] [--county <county>] [--company <co>] [--title <title>] \
-  [--tag <tag>] [--min-confidence <0-10>] [--limit <n>] [--cursor <c>]
+  [--tag <tag>]... [--tag-match any|all] [--icp <slug>]... [--list <id-or-name>]... \
+  [--min-confidence <0-10>] [--sort <key>] [--order asc|desc] [--limit <n>] [--cursor <c>]
 ```
 
-Returns `{ contacts: Contact[], meta?, orgMode }`.
+Returns `{ contacts: Contact[], sort, meta?, orgMode }`.
+
+- `--query` matches every word, in any order, across name, email, company, title and
+  notes, ignoring case and accents (`"acme jane"` finds Jane at Acme). It never matches
+  typos, so a miss means the words aren't there.
+- `--tag`, `--icp` and `--list` repeat or take a comma list. Several values of one flag
+  match **any** of them; `--tag-match all` requires every tag. Different flags combine with AND.
+- `--icp <slug>` is shorthand for the `icp:<slug>` tag. `--list` takes a list id or exact name
+  (smart, tagged and ICP lists resolve to whoever matches now).
+- `--sort` is one of `added` (when the contact was created), `updated` (last edited), `name`,
+  `company`, `stage`, `confidence`. Default is `added`, newest first. Each contact has
+  `createdAt` and `updatedAt` (unix ms) in the JSON.
+- `--save-as` keeps tags and ICPs in the saved smart list, but not `--list`.
 
 To save the current search as a smart list: add `--save-as <name>`.
 
@@ -446,7 +459,7 @@ Lists group contacts for targeting. Four types:
 ### List, get, create, update, delete
 
 ```bash
-sendmaxx lists list
+sendmaxx lists list [--sort added|updated|name|members] [--order asc|desc]
 sendmaxx lists get <id>
 
 sendmaxx lists create --name "Founders Q2" --type manual
@@ -838,7 +851,7 @@ sendmaxx stale --days 90             # contacts needing re-enrichment
 
 ### Enrich and add new contacts
 
-1. Use the Contact Discovery skill to find candidates and enrich data from Apollo, Hunter, etc.
+1. Use the Contact Discovery skill to find candidates and enrich data from treg or the user's own Apollo, Hunter, etc.
 2. Cross-reference fields, score confidence.
 3. Write to a JSON file, then `sendmaxx contacts add --file enriched.json`. Duplicates are skipped by email.
 4. Optionally `sendmaxx lists add <listId> --contacts ...` to organize them, or tag them with `sendmaxx contacts tag`.
