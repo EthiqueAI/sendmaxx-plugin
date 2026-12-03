@@ -228,6 +228,65 @@ Confirm:
 
 > Saved ICP `vertical-saas` to SendMaxx (local copy at `~/.sendmaxx/icps/vertical-saas.md`, kept in sync). The matching list `ICP: Vertical SaaS founders` is ready to receive contacts.
 
+### 9. Contact-finding settings
+
+Do this only **after** the ICP is saved, never before, and never let it hold up onboarding. If the user moves on or doesn't answer, keep the current settings.
+
+**First, check what they have:**
+
+1. Provider keys. This lists names only, never the keys:
+
+   ```bash
+   ( [ -f ~/.sendmaxx/env ] && . ~/.sendmaxx/env; env ) | grep -oE '^(APOLLO|HUNTER|PROXYCURL|WHITEPAGES|CRUNCHBASE|OPENCORPORATES)_API_KEY=' | tr -d '='
+   ```
+
+2. Whether treg is connected, and its balance. It is if `mcp__plugin_sendmaxx_treg__balance` answers (free to call); it isn't if the tool is missing or says "not authenticated".
+
+**Current settings.** If a value is empty or still shows as `${user_config…}` text, use the fallback in brackets:
+- phone cap: `${user_config.phone_lookup_max_usd}` [0.10]
+- check amount: `${user_config.ask_before_spending_usd}` [1.00]
+- source choice: `${user_config.contact_data_source}` [Ask me]
+- lookup limit on their own subscriptions: `${user_config.ask_before_own_lookups}` [25]
+
+**Then:**
+
+| What they have | What to say |
+|---|---|
+| No provider keys (whether or not treg is connected yet) | The budget message below |
+| Provider keys **and** treg connected | The budget message, the lookup-limit line, and the source question below if the source choice is "Ask me" |
+| Provider keys only, treg not connected | The lookup-limit line only |
+
+**The lookup-limit line:**
+
+> "When I use your own [Apollo and Hunter], each email check or phone lookup uses one of your credits. I'll check with you before a search uses more than **{lookup limit}** of them. Want to change that?"
+
+**The budget message.** Fill in the current values: the phone cap in cents (10¢), dollar amounts with two decimals ($4.40, $1.00).
+
+> "Last thing: finding contacts with treg costs money from your treg balance{, which is $X.XX now | — new accounts start with $1 free}. Finding a phone number costs up to **{phone cap}** each, so 30 contacts is up to about **{worst case}**, usually less. I'll check with you before any search over **{check amount}**. Want to change either?"
+
+- Use "which is $X.XX now" when treg is connected and you have its balance. Otherwise use "new accounts start with $1 free".
+- The worst case for 30 contacts is `30 × (0.03 + phone cap) + 2 × 0.25`: $4.40 at the defaults.
+- If the phone cap is 0, say "I won't look up phone numbers with treg" instead. The worst case is then $1.40.
+
+**The source question:**
+
+> "You have your own [Apollo and Hunter] and a treg account. Which should I use for finding contacts?
+> 1. Your own subscriptions first, and treg only for what they can't do (suggested, since it uses what you already pay for)
+> 2. treg for everything"
+
+**Saving a change.** Send only the changed keys, each value as a string, and read the output: `"saved"` means done; `"refused"` carries a message to pass on in plain words.
+
+```bash
+echo '{"phone_lookup_max_usd":"0.05"}' | claude plugin configure sendmaxx@sendmaxx --values-stdin --json
+```
+
+- Keys: `phone_lookup_max_usd` (0–1), `ask_before_spending_usd` (0–100), `ask_before_own_lookups` (a whole number, 0–10000), and `contact_data_source`. The source choice is saved as exactly `My own subscriptions first, treg for the rest` (answer 1) or `treg for everything` (answer 2).
+- Confirm in plain words, and use the new value for the rest of the conversation.
+- If the command isn't available, the user can change it in `/plugin` → Installed → sendmaxx → Configure options.
+- Full details are in Contact Discovery's "Changing a setting".
+
+Onboarding makes no paid treg calls.
+
 ## Re-running this skill (updating an existing ICP)
 
 1. `sendmaxx icps get <slug>` reads the current `content` and syncs `~/.sendmaxx/icps/<slug>.md`, pushing any edits the user made there.

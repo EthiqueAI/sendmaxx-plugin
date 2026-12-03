@@ -1,6 +1,6 @@
 {
   "name": "sendmaxx",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Skills for SendMaxx outbound sales — ICP analysis, contact discovery, campaign drafting, call briefs, post-call processing.",
   "homepage": "https://github.com/EthiqueAI/sendmaxx-plugin",
   "repository": "https://github.com/EthiqueAI/sendmaxx-plugin",
@@ -20,6 +20,44 @@
       "description": "Your SendMaxx API token (starts with sm_). Generate from Settings → API Tokens.",
       "required": true,
       "sensitive": true
+    },
+    "phone_lookup_max_usd": {
+      "type": "number",
+      "title": "Most to spend on treg finding one phone number ($)",
+      "description": "Lower finds fewer numbers. 0.10 finds most. 0 turns treg phone lookups off.",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
+    },
+    "ask_before_spending_usd": {
+      "type": "number",
+      "title": "Check with me before a treg search costs more than ($)",
+      "description": "Claude shows the price and waits for your OK above this.",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "contact_data_source": {
+      "type": "string",
+      "title": "Where to find contacts when you have treg and your own subscriptions",
+      "description": "Only matters if you have both.",
+      "default": "Ask me",
+      "options": ["Ask me", "My own subscriptions first, treg for the rest", "treg for everything"]
+    },
+    "when_own_provider_fails": {
+      "type": "string",
+      "title": "If one of your own subscriptions fails or runs out during a search",
+      "description": "Only matters if you have both. treg budgets still apply.",
+      "default": "Ask me",
+      "options": ["Ask me", "Switch to treg automatically"]
+    },
+    "ask_before_own_lookups": {
+      "type": "number",
+      "title": "Check with me before a search uses more than this many lookups on your own subscriptions",
+      "description": "A lookup is one search page, email find, email check or phone lookup on your own Apollo, Hunter, etc. 0 means always ask.",
+      "default": 25,
+      "min": 0,
+      "max": 10000
     }
   }
 }
