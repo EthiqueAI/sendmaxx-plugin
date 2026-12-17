@@ -172,17 +172,21 @@ Each recipient is `pending` until a launch starts them, then `in_progress`, then
 
 ### Personalization variables
 
-Available in `bodyHtml` and `bodyText`:
+Available in subjects (`subjectA`, `subjectB`) and in `bodyHtml` and `bodyText`:
 
 | Variable | Falls back to |
 |---|---|
 | `{{first_name}}` | "there" |
 | `{{last_name}}` | empty string |
-| `{{name}}` | full name |
+| `{{name}}` | "there" (just the last name when there is no first name) |
 | `{{company}}` | "your company" |
 | `{{title}}` | empty string |
 
-Substitution is case-insensitive. It happens at send time.
+Substitution is case-insensitive. It happens at send time, in subjects the same as in bodies.
+
+- **Your own fallback:** put it after a pipe, `{{company|your team}}`. An empty one, `{{company|}}`, sends nothing when the value is missing.
+- **Blank counts as missing.** A contact whose first name is empty or only spaces gets the fallback, never `Hi ,`.
+- **Unknown variables are refused.** `{{role}}` isn't a variable and would go out exactly as typed, so the server answers 400 with `Step 2 uses {{role}}, which isn't a variable. Use first_name, last_name, name, company or title.` It does this at launch (and when re-launching a running campaign), on resume, on edits to the steps of any campaign that has left draft, and on creating or approving a campaign override email. A draft campaign may hold unknown tokens while it's being edited. Fix the text and retry.
 
 ### Bounce handling
 
@@ -319,7 +323,22 @@ Returns the contact plus interaction history.
 sendmaxx contacts timeline <id>
 ```
 
-Every interaction, oldest first: campaign enrolments, sends, opens, clicks, replies. Returns `{ contact, events: [{ type, timestamp, label, meta }] }`. Calls aren't in the timeline — use `sendmaxx calls list --contact <id>`.
+Every interaction, oldest first: campaign enrolments, sends, opens, clicks, replies. Returns `{ contact, events: [{ type, timestamp, label, meta, sentEmailId? }] }`. Calls aren't in the timeline — use `sendmaxx calls list --contact <id>`.
+
+### Read what was actually sent
+
+A `sent` event's `meta` is only the subject. To read the email itself, as the contact received it (merge fields filled in, any per-recipient override applied, tracking removed), pass its `sentEmailId`:
+
+```bash
+sendmaxx sent get <sentEmailId>                 # one email: { id, subject, from, to, sentAt, campaign, step, text }
+sendmaxx sent get <sentEmailId> <sentEmailId>   # several: an array, same order
+```
+
+It reads the sender's Gmail, so it's one Gmail request per email: read the one or two that matter (the latest send, the one they replied to), not every send in the timeline. The template is already in `sendmaxx campaigns get <id>`; `sent get` is for what this person actually got.
+
+- `sentEmailId` is not a personal-email id: `sendmaxx emails get` won't find it.
+- A send with no `sentEmailId` can't be read by this user (a teammate's send in user mode).
+- When Gmail can't show it, you get `{ id, unavailable, reason }`: `missing` (deleted from Gmail), `signed_out` (the sender must reconnect Gmail in Settings) or `no_copy` (an old send). Tell the user the reason and carry on with the subject from the timeline.
 
 ### Add (one contact, or small enriched batch)
 
@@ -519,9 +538,27 @@ Hard-delete. Cascades to list memberships. Prefer archive.
 ### List, get
 
 ```bash
-sendmaxx campaigns list
-sendmaxx campaigns get <id>
+sendmaxx campaigns list                                  # newest created first, active only
+sendmaxx campaigns get <id>                              # one campaign with its steps
 ```
+
+Find a campaign with filters instead of paging through the list. They combine (AND); repeated values of one filter mean any of them:
+
+```bash
+sendmaxx campaigns list --search "q4 founders"           # names, step subjects, list names
+sendmaxx campaigns list --status active                  # draft | active | paused | completed
+sendmaxx campaigns list --list Founders --icp fintech    # where the recipients came from: id or exact name
+sendmaxx campaigns list --created-by me                  # an email or "me"
+sendmaxx campaigns list --sent 7d                        # sent at least one email: today | 7d | 30d | 90d
+sendmaxx campaigns list --created 2026-12-01..2026-12-15 # a day or a range, both days included
+sendmaxx campaigns list --sent 30d --sort reply          # best reply rate first
+```
+
+- `--sort`: `created` (default), `activity` (last edited), `last_sent`, `first_sent`, `name`, `sent`, `open`, `click`, `reply`, `meetings`; `--order asc|desc`. Rates and dates sort highest/newest first; campaigns that never sent go last.
+- Days are the user's own time zone: the CLI sends it, so "today" and "last 7 days" mean their days. Use a range when the user names dates ("the first week of December").
+- A list or ICP name that doesn't exist is an error. Check `sendmaxx lists list` / `sendmaxx icps list` rather than retrying with guesses.
+- Each row has `totalSent`/`totalOpened`/`totalReplied`, `firstSentAt`/`lastSentAt`, `stepCount`, `contactCount` and the `lists`/`icps` it drew from, but not the steps: `campaigns get` has those.
+- `closeMatches: true` means `--search` found nothing exact and returned near matches. Say so rather than presenting them as hits.
 
 ### Create (always as draft)
 
@@ -535,15 +572,15 @@ sendmaxx campaigns create --name "Q2 A/B test" --steps-file ./steps.json --ab-te
 ```json
 [
   {
-    "subjectA": "Quick question about your outbound stack",
-    "subjectB": "30 seconds?",
-    "bodyHtml": "<p>Hey {{first_name}}, saw {{company}} is hiring SDRs — ...</p>",
-    "bodyText": "Hey {{first_name}}, saw {{company}} is hiring SDRs — ...",
+    "subjectA": "Quick question about {{company|your team}}",
+    "subjectB": "30 seconds, {{first_name|there}}?",
+    "bodyHtml": "Hi {{first_name}},\n\nSaw {{company}} is hiring SDRs — …",
+    "bodyText": "Hi {{first_name}}, saw {{company}} is hiring SDRs — …",
     "delayDays": 0
   },
   {
     "subjectA": "Re: Quick question",
-    "bodyHtml": "<p>Following up...</p>",
+    "bodyHtml": "Following up…",
     "delayDays": 3
   }
 ]
@@ -553,23 +590,32 @@ Field-by-field:
 
 | Field | Required | Behavior |
 |---|---|---|
-| `subjectA` | yes | Subject line. **No merge fields** — subjects are sent literally. Personalize the body, not the subject. |
-| `subjectB` | no | A/B variant subject (only used when the campaign has `abTestEnabled: true`). |
-| `bodyHtml` | yes | Markdown allowed — it's rendered through `marked()` at send time. Merge fields below are substituted before render. |
+| `subjectA` | yes | Subject line. Merge fields work here too. Give each one a fallback that reads well in a subject (see Personalization variables). |
+| `subjectB` | no | A/B variant subject (only used when the campaign has `abTestEnabled: true`). Merge fields work here too. |
+| `bodyHtml` | yes | Markdown (despite the name), not HTML — it's rendered through `marked()` at send time, where a single newline is a line break (see "Markdown that stays as written" below). A body with HTML in it opens in the app's plain markdown editor instead of the rich one. Merge fields below are substituted before render. |
 | `bodyText` | no | Plain-text alternative. Same merge-field rules. |
 | `delayDays` | no, default `0` | Days to wait after the *previous* step before sending this one. Step 0 fires immediately on launch. |
 
-**Merge fields (case-insensitive, BODY ONLY):**
+**Merge fields (case-insensitive, subjects and body):** see "Personalization variables" above for fallbacks and what is refused.
 
 | Token | Resolves to | Fallback |
 |---|---|---|
 | `{{first_name}}` | `contact.firstName` | `there` |
 | `{{last_name}}` | `contact.lastName` | empty |
-| `{{name}}` | first + last | first only |
+| `{{name}}` | first + last | last name alone if no first name; `there` if neither |
 | `{{company}}` | `contact.company` | `your company` |
 | `{{title}}` | `contact.title` | empty |
 
-If you write a merge field in a subject, it'll be sent as-is (e.g. `Hi {{first_name}}` in the inbox). Don't do that.
+### Markdown that stays as written
+
+Bodies, personal emails and ICPs are markdown. Written in this style, they open in the web app's rich editor and come back byte for byte when someone edits them there:
+
+- A blank line between paragraphs, and each paragraph on one line. Don't wrap lines by hand: a single newline is a line break in the sent email, so use one only where you want the break, as in a sign-off (`Best,\nJane`).
+- `-` for bullets and `1.` for numbered lists, counting up. Indent nested items two spaces under `-` and three under `1.`. Put a blank line between a heading and the list under it.
+- `**bold**`, `*italic*`, and `[text](https://…)` or a bare URL for links.
+- `## ` headings, `---` for a rule, backtick fences for code.
+- No HTML (`<br>`, `<p>`, `<b>`) and no tables in campaign bodies: either opens the body in the plain editor.
+- No backslash before ordinary punctuation. Write `Q&A`, `$5M`, `#1`, `5 * 3`; the app adds a backslash only where markdown needs one.
 
 ### Update (edit a draft)
 
@@ -615,7 +661,7 @@ Returns `{ ok: true, started, audience }`: `started` is how many recipients this
 - Launching a running or finished campaign again is safe: it starts only contacts added since (`audience add`, then `launch`), and is refused with 409 when there are none.
 - Launch is refused (409) while the campaign is **paused** — use `resume` — or **archived** — use `restore` first.
 - `pause` stops sending immediately; pausing a paused campaign is a no-op, and pausing a draft or finished one is refused (409).
-- `resume` is creator-only, like launch. It's refused for drafts (launch instead), finished and archived campaigns. Anything that fell due during the pause goes out on the next ticks, within the send window and daily cap.
+- `resume` is creator-only, like launch. It's refused for drafts (launch instead), finished and archived campaigns, and (400) while a step or approved override uses an unknown variable: fix the text with `campaigns update`, then resume. Anything that fell due during the pause goes out on the next ticks, within the send window and daily cap.
 
 **Authorization rule:** the user must explicitly approve launching *this campaign*. A blanket "go" from earlier in the conversation does not extend to a new campaign. Show the user the campaign summary (name, audience size, step count, first send time) and wait.
 
@@ -664,6 +710,8 @@ sendmaxx campaigns delete <id> --yes
 ```
 
 Cascades: deletes the campaign, its steps, all enrollments, sent emails, click events, replies tied to those emails. **Cannot be undone.** Prefer `archive` 99% of the time — archived campaigns retain their full analytics history, which deleted ones don't.
+
+Only works on campaigns you created; anyone else gets "Only the person who created this campaign can delete it."
 
 ---
 

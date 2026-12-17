@@ -27,17 +27,21 @@ These are defaults. Where the ICP's Outreach style section says otherwise (lengt
 
 ## Template variables
 
-SendMaxx personalizes at send time. **Body only — subjects are sent literally**, so don't put `{{company}}` in a subject (it'll show up verbatim in the inbox).
-
-Available in `bodyHtml` and `bodyText`:
+SendMaxx personalizes at send time. Variables work in subjects (`subjectA`, `subjectB`) as well as in `bodyHtml` and `bodyText`.
 
 - `{{first_name}}` — falls back to "there"
 - `{{last_name}}` — falls back to empty
-- `{{name}}` — full name
+- `{{name}}` — falls back to "there" (the last name alone when there is no first name)
 - `{{company}}` — falls back to "your company"
 - `{{title}}` — falls back to empty
 
-Case-insensitive. Never use a variable as the only personalization. The body text outside variables should still feel specific.
+Case-insensitive. A blank value counts as missing, so the fallback is used.
+
+**Give every variable in a subject a fallback that reads well there**, written after a pipe: `{{company|your team}}`. The defaults are written for a body: a missing first name in "{{first_name}}, quick question" becomes "there, quick question", which reads oddly in an inbox, while "Quick question about {{company|your team}}" reads fine either way. `{{company|}}` sends nothing when the value is missing.
+
+Use only the five variables above. Anything else in double braces, like `{{role}}`, is refused (HTTP 400, naming the step) when the campaign launches or resumes, or is edited after launching, rather than sent as typed.
+
+Never use a variable as the only personalization. The body text outside variables should still feel specific.
 
 ## A/B subject variants
 
@@ -47,13 +51,13 @@ When `--ab-test` is on, contacts are split 50/50 between `subjectA` and `subject
 - Personal vs neutral ("Saw the news — congrats" vs "Quick question")
 - Question vs statement
 
-Subjects don't get merge fields, so the test is about angle/voice/length, not personalization tokens.
+Subjects can carry variables, but the test is still about angle, voice and length, not personalization tokens.
 
 Don't A/B-test trivial variations. The test only matters if there's a real hypothesis.
 
 ## Body format
 
-`bodyHtml` is rendered through markdown. Write markdown.
+`bodyHtml` is rendered through markdown. Write markdown in the style in SendMaxx Core's "Markdown that stays as written": each paragraph on one line, a blank line between paragraphs, and a single newline only where you want a line break.
 
 ```markdown
 Hey {{first_name}},
@@ -96,8 +100,8 @@ Use the CLI for every step. Never call the HTTP API directly.
 ```json
 [
   {
-    "subjectA": "<subject — no merge fields>",
-    "subjectB": "<optional A/B variant — no merge fields>",
+    "subjectA": "<subject, may use variables with a fallback: {{company|your team}}>",
+    "subjectB": "<optional A/B variant, same rules>",
     "bodyHtml": "<markdown with {{first_name}} / {{company}} / etc.>",
     "bodyText": "<optional plain-text fallback>",
     "delayDays": 0
@@ -140,7 +144,7 @@ A `steps.json` matching this would be:
 ```json
 [
   {
-    "subjectA": "Quick question about SOC 2 prep",
+    "subjectA": "Quick question about SOC 2 prep at {{company|your team}}",
     "subjectB": "30 seconds on compliance velocity?",
     "bodyHtml": "Hey {{first_name}},\n\nSaw {{company}} is hiring on the compliance side — usually a sign SOC 2 is heating up.\n\nWe help fintech teams cut SOC 2 prep from 3 months to 3 weeks. Worth a 15-min call?\n\n— Jane",
     "bodyText": "Hey {{first_name}}, saw {{company}} is hiring on the compliance side...",
@@ -162,7 +166,7 @@ A `steps.json` matching this would be:
 ## Don't
 
 - **Don't launch the campaign without explicit per-campaign approval.** `sendmaxx campaigns launch` exists, but a general "go" earlier in the session doesn't authorize a specific launch.
-- Don't put merge fields in subjects — they don't substitute there.
+- Don't leave a variable in a subject without a fallback you'd be happy to see there, and don't invent variables: `{{role}}` blocks the launch.
 - Don't write 5+ step sequences unless asked.
 - Don't add aggressive guilt-trip closing emails.
 - Don't use em dashes — they're a tell.

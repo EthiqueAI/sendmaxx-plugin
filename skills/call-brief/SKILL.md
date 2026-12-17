@@ -18,6 +18,14 @@ sendmaxx calls list --contact <id>     # prior calls, newest first
 sendmaxx replies list                  # filter for replies tied to this contact
 ```
 
+Then read the email that matters most, usually the last one sent or the one they replied to or clicked through, by the `sentEmailId` on its `sent` event:
+
+```bash
+sendmaxx sent get <sentEmailId>        # what they actually received
+```
+
+One or two is plenty: the brief needs what we last said to them, not the whole sequence. If it comes back `unavailable`, work from the subject in the timeline.
+
 ## Brief structure
 
 Keep it under 100 words. Use this exact shape:
