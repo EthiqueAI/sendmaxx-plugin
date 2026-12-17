@@ -15,7 +15,10 @@ The user usually says "process my last call" or names a contact. Pull:
 sendmaxx calls list --contact <id>     # most recent call(s), newest first
 sendmaxx contacts get <id>             # contact context
 sendmaxx contacts timeline <id>        # interaction history
+sendmaxx sent get <sentEmailId>        # the last email they got, from its sent event
 ```
+
+Read the last email before drafting the follow-up, so the follow-up builds on it instead of repeating it.
 
 If there's a transcript provided (paste, file, or future Telnyx integration), summarize from that. Otherwise, ask the user for a quick verbal summary.
 
