@@ -101,7 +101,7 @@ Rules for this step:
 
 ### 6. Draft the ICP markdown
 
-Use this exact template. Fill every section. Where you don't have data, write "TBD" or "Ask user" — never fabricate.
+Use this exact template. Fill every section. Where you don't have data, write "TBD" or "Ask user" — never fabricate. Keep to SendMaxx Core's "Markdown that stays as written" (each paragraph on one line, `-` bullets), so every section opens in the web app's rich editor.
 
 ```markdown
 # Ideal Customer Profile
@@ -116,15 +116,18 @@ Use this exact template. Fill every section. Where you don't have data, write "T
 ## 2. Who we sell to
 
 ### Decision maker
+
 - **Titles:** {3–6 titles, most common first}
 - **Department/team:** {e.g. "RevOps", "Engineering", "Compliance"}
 - **Seniority:** {IC | Manager | Director | VP | C-suite | Founder}
 - **What they personally care about:** {1–3 outcomes — career-level, not feature-level}
 
 ### Influencers / champions
+
 - **Titles that bring it in:** {who recommends it internally before the decision maker buys}
 
 ### Anti-buyers
+
 - {1–3 titles or roles that always say no}
 
 ## 3. Company profile

@@ -99,7 +99,7 @@ override is marked `canceled` — so approve it before the step fires.
 
 1. `sendmaxx contacts get <id>` — read the record and the interaction history.
 2. For a reply, `sendmaxx replies list` and find the thread; keep the `gmailThreadId`.
-3. Draft the email. Write the words; don't reach for merge fields.
+3. Draft the email. Write the words; don't reach for merge fields. Put each paragraph on one line: a single newline is a line break in the sent email.
 4. Create it with `emails draft`, `emails reply`, or `emails override`.
 5. `sendmaxx emails get <id> --pretty` and show the user.
 6. **Stop and wait for approval.**
@@ -121,9 +121,7 @@ sendmaxx emails draft \
   --content "$(cat <<'EOF'
 Hey Sarah,
 
-You asked twice yesterday how auditors get in without a full seat — here's the
-2-minute version: they get a read-only portal login scoped to one engagement,
-and it expires when the engagement closes.
+You asked twice yesterday how auditors get in without a full seat — here's the 2-minute version: they get a read-only portal login scoped to one engagement, and it expires when the engagement closes.
 
 Happy to walk your COO through it if that's the sticking point.
 EOF
