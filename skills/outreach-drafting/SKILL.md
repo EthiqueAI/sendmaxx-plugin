@@ -91,7 +91,7 @@ Use the CLI for every step. Never call the HTTP API directly.
 3. Draft 2–3 steps with two subject variants on step 1.
 4. Write the steps to a JSON file (`steps.json`) — see schema below.
 5. `sendmaxx campaigns create --name "..." --steps-file steps.json [--ab-test]`. Capture the new campaign's `id` from the JSON response.
-6. Attach audience: `sendmaxx campaigns audience add <id> --list <listId>` (snapshot) or `--contacts <ids>` (direct).
+6. Attach audience: `sendmaxx campaigns audience add <id> --list <listId>` (snapshot) or `--contacts <ids>` (direct). People not yet in SendMaxx can be added by email with `sendmaxx campaigns audience add <id> --email …` or `--file …`; if any come back `needs_decision`, follow the decision protocol in sendmaxx-core (Audience → Adding people by email).
 7. Show the user the draft (`sendmaxx campaigns get <id> --pretty` reads nicely) and the audience size. **Stop and wait for approval.**
 8. When the user says go: `sendmaxx campaigns launch <id>`.
 

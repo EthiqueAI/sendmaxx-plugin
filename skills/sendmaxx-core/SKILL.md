@@ -200,7 +200,7 @@ Substitution is case-insensitive. It happens at send time, in subjects the same 
 - **Don't overwrite manual edits.** When re-enriching, only update fields that are empty or that you originally populated. Manual user input is sacred.
 - **Don't set `stage` to a lower value.** The stage hierarchy is enforced server-side; downgrade attempts are silently ignored.
 - **Don't poll for new replies.** SendMaxx polls Gmail every 5 minutes. Call `sendmaxx replies sync` only if the user explicitly asks for an immediate refresh.
-- **Don't add contacts one at a time in a loop you wrote.** For pre-enriched data use `sendmaxx contacts add --file path.json` (array form). For large lists from a CSV or external source, use `sendmaxx contacts import --file ...` — it's a true bulk endpoint with one round-trip and proper dedupe.
+- **Don't add contacts one at a time in a loop you wrote.** For pre-enriched data use `sendmaxx contacts add --file path.json` (array form). For large lists from a CSV or external source, use `sendmaxx contacts import --file ...` — it's a true bulk endpoint with one round-trip and proper dedupe. To add several people to a campaign by email, use one `sendmaxx campaigns audience add <id> --file people.json`.
 - **Don't fabricate data.** If you don't have a phone number, leave the field empty. Confidence scoring depends on real source agreement.
 - **Don't use `--pretty` in scripts.** It prints tables, not JSON.
 - **Don't send personal emails without per-email approval.** Same rule as campaign launches: `sendmaxx emails send <id> --yes` goes to a named human. Show the draft, wait, then send.
@@ -238,7 +238,7 @@ stepIndex (0-based), subjectA, subjectB?, bodyHtml, bodyText?, delayDays
 ### CampaignContact (enrollment)
 ```
 id, campaignId, contactId, abVariant (A|B),
-currentStep, status (pending|in_progress|completed|replied|bounced|unsubscribed),
+currentStep, status (pending|in_progress|completed|replied|bounced|unsubscribed|stopped),
 stage, nextSendAt
 ```
 
@@ -428,11 +428,13 @@ sendmaxx contacts search --include-archived           # active + archived
 Archived contacts:
 - Hidden from `contacts search` and from the contact pickers in the UI.
 - **Excluded automatically from smart/tagged/ICP list resolution** — so any campaign launching from those lists won't enroll them.
-- **Skipped by the scheduler** — even existing enrollments stop receiving sends until the contact is restored.
+- **Skipped by the scheduler** — even existing enrollments stop receiving sends until the contact is restored. Their approved personal emails wait too.
 - Still appear on `contacts get <id>` directly (so you can inspect / restore them).
 - Replies and call history are untouched.
 
 Use this as your default cleanup mechanism. The contact's data, history, and confidence score all survive.
+
+`contacts restore` resumes everything archiving held: every enrollment and every approved personal email. Restoring through `campaigns audience add <id> --email … --resolution restore` (see Audience) is narrower: it brings the contact back for **that campaign only**. Their pending and in-progress places in other campaigns become `stopped`, and their approved personal emails go back to drafts, so tell the user those need approving again.
 
 ### Delete (rare, destructive)
 
@@ -637,14 +639,36 @@ sendmaxx campaigns audience show <id>                                    # curre
 sendmaxx campaigns audience add <id> --contacts ct_1,ct_2,ct_3
 sendmaxx campaigns audience add <id> --list lst_abc                       # snapshot current list members
 sendmaxx campaigns audience add <id> --contacts ct_4 --list lst_xyz       # both in one call
+sendmaxx campaigns audience add <id> --email jane@northwind.io --first-name Jane --company Northwind   # by email: creates or finds the contact
+sendmaxx campaigns audience add <id> --file people.json                   # several people by email, one call
+sendmaxx campaigns audience add <id> --email jane@northwind.io --dry-run  # what would happen; changes nothing
 sendmaxx campaigns audience remove <id> --cc-ids cc_1,cc_2                # by campaignContact ID (from `audience show`)
 sendmaxx campaigns audience remove <id> --list lst_abc                    # remove everything sourced from this list
 ```
 
 Notes:
-- `audience add` returns `{ added: <n> }`. Duplicates (same contact + same campaign) are silently no-op'd.
+- `audience add` with `--contacts` / `--list` returns `{ added: <n> }`. Duplicates (same contact + same campaign) are silently no-op'd, except that `--contacts` reopens a `stopped` place; `--list` never does.
 - `audience remove` operates on **campaignContact IDs**, not contact IDs. Get them from `audience show`.
 - Removing the source list (e.g. `lists delete lst_abc`) does NOT remove enrollments — the audience is a snapshot.
+
+#### Adding people by email
+
+Use `--email` (one person, with `--first-name`, `--last-name`, `--company`, `--title`) or `--json` / `--file` (one person or an array, each with the same fields as `contacts add`, including score and enrichment fields) when someone may not be in SendMaxx yet. Not in the same call as `--contacts` / `--list`. The server never decides for the user: each person comes back with a `situation` (what it found), a `status` (`added`, `ready` in a dry run, `needs_decision`, `skipped`) and a plain-sentence `message`. Anyone who needs a decision is left untouched, with `choices`.
+
+| Situation | Status | Choices |
+|---|---|---|
+| `new` | `added` (contact created) | — |
+| `existing` (nothing sent differs) | `added` | — |
+| `exists_with_differences` | `needs_decision`, with `differences` (`current` vs `yours`) | `use_existing`, `update` |
+| `archived` | `needs_decision`, with `otherCampaigns` and `heldEmails` | `restore`, plus `restore_and_update` when details differ |
+| `teammate_contact` (private contacts mode) | `needs_decision` | `use_existing` |
+| `teammate_archived`, `unsubscribed`, `bounced`, `already_in_campaign`, `invalid_email`, `invalid_fields`, `duplicate_email` | `skipped` | — |
+
+The command exits **2** when at least one person needs a decision.
+
+**When results come back `needs_decision`, tell the user each person's situation in plain words (who it is, what differs, what each choice does) and ask. Never choose a resolution yourself. Then rerun with their answers.**
+
+Answer with `--resolution <choice>` for an `--email` person, or a `"resolution"` on each person in the file. `update` changes only the fields you sent that differ and never clears a stored value. `restore` brings an archived contact back for this campaign only (see Archive / restore). A `stopped` place (`status: stopped`) means the contact was restored for another campaign only; it's finished, and adding them to this campaign again by name (`--email` or `--contacts`, never `--list`) reopens it from the step they reached.
 
 ### Launch, pause, resume
 
